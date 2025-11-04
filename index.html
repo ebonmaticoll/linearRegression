@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Interactive Least Squares Demo</title>
+<style>
+body { font-family: Arial, sans-serif; margin:0; background:#f4f6fa; color:#222;}
+header { background: linear-gradient(90deg,#3b82f6,#06b6d4); color:white; padding:15px 25px; }
+header h1 { margin:0; font-size:22px; }
+main { max-width:900px; margin:25px auto; background:#fff; border-radius:10px; padding:20px; box-shadow:0 4px 16px rgba(0,0,0,0.08);}
+canvas { width:100%; height:400px; background:#fafafa; border:1px solid #ddd; border-radius:8px;}
+.controls { margin-bottom:15px; }
+button { padding:10px 15px; margin-right:8px; border:none; border-radius:8px; cursor:pointer; color:#fff; background:#111827;}
+button.secondary { background:#6b7280; }
+.slider-group { margin:10px 0; }
+.stats { display:flex; gap:15px; flex-wrap:wrap; margin-top:10px; }
+.stat { background:#f3f4f6; border-radius:8px; padding:8px 12px; min-width:120px; }
+.muted { color:#666; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+<h1>Interactive Least Squares Step-by-Step</h1>
+</header>
+<main>
+<div class="controls">
+  <button id="randBtn">Add Random Points</button>
+  <button id="fitBtn">Compute Least Squares</button>
+  <button id="resetBtn" class="secondary">Reset</button>
+</div>
+
+<div class="slider-group">
+<label>Slope (b): <span id="slopeVal"></span></label><br>
+<input type="range" id="slopeSlider" min="-1" max="2" step="0.01" value="0.5">
+</div>
+
+<div class="slider-group">
+<label>Intercept (a): <span id="interceptVal"></span></label><br>
+<input type="range" id="interceptSlider" min="0" max="1" step="0.01" value="0.5">
+</div>
+
+<canvas id="plot"></canvas>
+
+<div class="stats">
+<div class="stat"><div class="muted">Sum of Squared Residuals</div><div id="sseVal"><strong>—</strong></div></div>
+</div>
+
+<p>Adjust the slope and intercept using the sliders to see how the sum of squared residuals changes. Click "Compute Least Squares" to see the optimal line.</p>
+</main>
+
+<script>
+const canvas = document.getElementById('plot');
+const ctx = canvas.getContext('2d');
+
+let state = {
+  pts: [],
+  slope: 0.5,
+  intercept: 0.5,
+  final: {a:null,b:null,sse:null}
+};
+
+// Canvas resize
+function resizeCanvas() {
+  canvas.width = canvas.clientWidth;
+  canvas.height = canvas.clientHeight;
+  draw();
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+function toCanvas(p){
+  const m=40, w=canvas.width-2*m, h=canvas.height-2*m;
+  return {x: m + p.x*w, y: m + (1-p.y)*h};
+}
+
+function drawAxes(){
+  const m=40, w=canvas.width-2*m, h=canvas.height-2*m;
+  ctx.strokeStyle='#e5e7eb';
+  ctx.lineWidth=1;
+  ctx.strokeRect(m,m,w,h);
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawAxes();
+
+  // Draw points
+  for(const p of state.pts){
+    const c = toCanvas(p);
+    ctx.beginPath();
+    ctx.arc(c.x,c.y,6,0,Math.PI*2);
+    ctx.fillStyle='#ef4444';
+    ctx.fill();
+  }
+
+  // Draw current line with sliders
+  const c0 = toCanvas({x:0,y:state.intercept});
+  const c1 = toCanvas({x:1,y:state.intercept + state.slope});
+  ctx.beginPath();
+  ctx.moveTo(c0.x,c0.y);
+  ctx.lineTo(c1.x,c1.y);
+  ctx.strokeStyle='#10b981';
+  ctx.lineWidth=3;
+  ctx.stroke();
+
+  // Draw residuals
+  ctx.strokeStyle='#f59e0b';
+  ctx.lineWidth=2;
+  let sse=0;
+  for(const p of state.pts){
+    const yhat = state.intercept + state.slope*p.x;
+    sse += (p.y - yhat)**2;
+    const pc = toCanvas({x:p.x,y:yhat});
+    const p0 = toCanvas(p);
+    ctx.beginPath();
+    ctx.moveTo(p0.x,p0.y);
+    ctx.lineTo(pc.x,pc.y);
+    ctx.stroke();
+  }
+  document.getElementById('sseVal').innerHTML = `<strong>${sse.toFixed(4)}</strong>`;
+}
+
+// Random points
+document.getElementById('randBtn').onclick = () => {
+  state.pts = [];
+  for(let i=0;i<8;i++){
+    const x=Math.random();
+    let y=0.3 + 0.5*x + (Math.random()-0.5)*0.1;
+    y=Math.min(1,Math.max(0,y));
+    state.pts.push({x,y});
+  }
+  state.slope=0.5;
+  state.intercept=0.5;
+  state.final={a:null,b:null,sse:null};
+  document.getElementById('slopeSlider').value=state.slope;
+  document.getElementById('interceptSlider').value=state.intercept;
+  draw();
+}
+
+// Sliders
+document.getElementById('slopeSlider').oninput = (e)=>{
+  state.slope=parseFloat(e.target.value);
+  document.getElementById('slopeVal').innerText = state.slope.toFixed(2);
+  draw();
+}
+document.getElementById('interceptSlider').oninput = (e)=>{
+  state.intercept=parseFloat(e.target.value);
+  document.getElementById('interceptVal').innerText = state.intercept.toFixed(2);
+  draw();
+}
+
+// Compute least squares
+document.getElementById('fitBtn').onclick = ()=>{
+  const n=state.pts.length;
+  if(n<2){ alert('Need at least 2 points.'); return; }
+  let sx=0,sy=0;
+  for(const p of state.pts){ sx+=p.x; sy+=p.y; }
+  const xbar=sx/n, ybar=sy/n;
+  let num=0, den=0;
+  for(const p of state.pts){ num+=(p.x-xbar)*(p.y-ybar); den+=(p.x-xbar)**2; }
+  const b = den? num/den:0;
+  const a = ybar - b*xbar;
+  let sse=0;
+  for(const p of state.pts){ sse += (p.y-(a+b*p.x))**2; }
+  state.final={a,b,sse};
+  // Update sliders to final values
+  state.slope=b;
+  state.intercept=a;
+  document.getElementById('slopeSlider').value=b;
+  document.getElementById('interceptSlider').value=a;
+  document.getElementById('slopeVal').innerText=b.toFixed(2);
+  document.getElementById('interceptVal').innerText=a.toFixed(2);
+  draw();
+}
+
+// Reset
+document.getElementById('resetBtn').onclick = ()=>{
+  state.pts=[];
+  state.slope=0.5;
+  state.intercept=0.5;
+  state.final={a:null,b:null,sse:null};
+  document.getElementById('slopeSlider').value=state.slope;
+  document.getElementById('interceptSlider').value=state.intercept;
+  document.getElementById('sseVal').innerHTML='<strong>—</strong>';
+  draw();
+}
+
+// Initial draw
+document.getElementById('slopeVal').innerText=state.slope.toFixed(2);
+document.getElementById('interceptVal').innerText=state.intercept.toFixed(2);
+draw();
+</script>
